@@ -2,6 +2,8 @@
 
 Two proposed optimizations for `SysExtAppClassReflectionCacheBuilder::buildReflectionMapFromDictionary()` in Microsoft Dynamics 365 Finance and Operations.
 
+Full article: [D365FO: Building the SysExtension reflection map five times faster](https://sashanazarov.blogspot.com/2026/12/d365fo-sysextension-performance.html)
+
 ## Test environment
 
 - **Application version:** 10.0.49 (10.0.2790.74)
