@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>SysExtensionReflectionDemoV4e</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+// Run on an isolated development AOS only.
+public final class SysExtensionReflectionDemoV4e
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        if (Box::yesNo('Run only on an isolated development AOS after restarting it. Continue?', DialogButton::No) != DialogButton::Yes)
+        {
+            return;
+        }
+
+        Map maps = new Map(Types::Integer, Types::Class);
+
+        for (int iteration = 1; iteration <= 4; iteration++)
+        {
+            System.Diagnostics.Stopwatch stopWatch = new System.Diagnostics.Stopwatch();
+            stopWatch.Start();
+            Map dataMap = SysExtensionReflectionDemoV4e::buildV4e();
+            stopWatch.Stop();
+
+            int64 elapsedMs = stopWatch.ElapsedMilliseconds;
+            maps.insert(iteration, dataMap);
+
+            info(strFmt(
+                'V4e | %1 | %2 ms | %3 interfaces',
+                iteration == 1 ? 'First execution' : strFmt('Warm %1', iteration - 1),
+                elapsedMs,
+                dataMap.elements()));
+        }
+
+        SysExtensionReflectionDemoV4e::verifyAgainstStandard(maps);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildV4e</Name>
+				<Source><![CDATA[
+    private static Map buildV4e()
+    {
+        Map dataMap = new Map(Types::String, Types::Class);
+        Map declarationsById = new Map(Types::Integer, Types::Container);
+        Map canonicalInterfaceNames = new Map(Types::String, Types::String);
+        SysExtensionReflectionDemoV4e::readDeclarations(declarationsById);
+
+        MapEnumerator declarationEnumerator = declarationsById.getEnumerator();
+
+        while (declarationEnumerator.moveNext())
+        {
+            ClassId classId = declarationEnumerator.currentKey();
+            container directNames = declarationEnumerator.currentValue();
+
+            for (int interfaceCounter = 1; interfaceCounter <= conLen(directNames); interfaceCounter++)
+            {
+                str declaredName = conPeek(directNames, interfaceCounter);
+                ClassName interfaceName;
+
+                if (canonicalInterfaceNames.exists(declaredName))
+                {
+                    interfaceName = canonicalInterfaceNames.lookup(declaredName);
+                }
+                else
+                {
+                    ClassId interfaceId = className2Id(declaredName);
+                    interfaceName = classId2Name(interfaceId);
+                    canonicalInterfaceNames.insert(declaredName, interfaceName);
+                }
+
+                SysExtensionReflectionDemoV4e::addToMap(
+                    dataMap,
+                    interfaceName,
+                    classId);
+            }
+        }
+
+        return dataMap;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readDeclarations</Name>
+				<Source><![CDATA[
+    private static void readDeclarations(Map _declarationsById)
+    {
+        var classes = Microsoft.Dynamics.Ax.Xpp.MetadataSupport::GetAllClasses();
+        var classesEnum = classes.getEnumerator();
+        int classCount = classes.Count;
+
+        for (int classCounter = 1; classCounter <= classCount; classCounter++)
+        {
+            if (!classesEnum.moveNext())
+            {
+                throw error('Incomplete class metadata enumeration.');
+            }
+
+            Microsoft.Dynamics.AX.Metadata.MetaModel.AxClass classInfo = classesEnum.Current;
+            if (classInfo == null)
+            {
+                throw error('Null class metadata.');
+            }
+
+            var interfaces = classInfo.Implements;
+            if (interfaces == null)
+            {
+                continue;
+            }
+
+            if (interfaces.Count == 0 || classInfo.IsInterface)
+            {
+                continue;
+            }
+
+            if (System.String::IsNullOrEmpty(classInfo.Name))
+            {
+                throw error('Unnamed metadata class.');
+            }
+
+            str className = classInfo.Name;
+            ClassId classId = className2Id(className);
+            if (classId == 0)
+            {
+                continue;
+            }
+            if (_declarationsById.exists(classId) || classId2Name(classId) != className)
+            {
+                throw error(strFmt('Ambiguous class identity: %1.', className));
+            }
+
+            // Use the non-generic enumerator for the CLR interface collection.
+            var enumerable = interfaces as System.Collections.IEnumerable;
+            var interfaceEnumerator = enumerable.GetEnumerator();
+            container directNames = conNull();
+            int interfaceCount = interfaces.Count;
+
+            for (int interfaceCounter = 1; interfaceCounter <= interfaceCount; interfaceCounter++)
+            {
+                if (!interfaceEnumerator.MoveNext())
+                {
+                    throw error(strFmt('Incomplete interface metadata: %1.', className));
+                }
+
+                str interfaceName = interfaceEnumerator.Current;
+                directNames = conIns(
+                    directNames,
+                    conLen(directNames) + 1,
+                    interfaceName);
+            }
+
+            if (interfaceEnumerator.MoveNext())
+            {
+                throw error(strFmt('Unexpected interface metadata count: %1.', className));
+            }
+
+            _declarationsById.insert(classId, directNames);
+        }
+
+        if (classesEnum.moveNext())
+        {
+            throw error('Unexpected class metadata count.');
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addToMap</Name>
+				<Source><![CDATA[
+    private static void addToMap(Map _dataMap, ClassName _interfaceName, ClassId _classId)
+    {
+        if (_interfaceName == '' || _classId == 0)
+        {
+            return;
+        }
+
+        Set derivedSet;
+
+        if (_dataMap.exists(_interfaceName))
+        {
+            derivedSet = _dataMap.lookup(_interfaceName);
+        }
+
+        if (!derivedSet)
+        {
+            derivedSet = new Set(Types::Integer);
+        }
+
+        derivedSet.add(_classId);
+        _dataMap.insert(_interfaceName, derivedSet);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>packMap</Name>
+				<Source><![CDATA[
+    // The standard publication routine converts each Set into a packed List.
+    private static Map packMap(MapEnumerator _mapEnumerator)
+    {
+        Map packedMap = new Map(Types::String, Types::Container);
+
+        while (_mapEnumerator.moveNext())
+        {
+            ClassName interfaceName = _mapEnumerator.currentKey();
+            Set derivedSet = _mapEnumerator.currentValue();
+            List derivedList = new List(Types::Integer);
+            SetEnumerator setEnumerator = derivedSet.getEnumerator();
+
+            while (setEnumerator.moveNext())
+            {
+                derivedList.addEnd(setEnumerator.current());
+            }
+
+            packedMap.insert(interfaceName, derivedList.pack());
+        }
+
+        return packedMap;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertEqual</Name>
+				<Source><![CDATA[
+    // Exact packed lists cover both membership and enumeration order.
+    private static void assertEqual(Map _reference, Map _candidate)
+    {
+        if (_reference.elements() != _candidate.elements())
+        {
+            throw error('Different interface counts.');
+        }
+
+        MapEnumerator referenceEnumerator = _reference.getEnumerator();
+        while (referenceEnumerator.moveNext())
+        {
+            ClassName interfaceName = referenceEnumerator.currentKey();
+            if (!_candidate.exists(interfaceName))
+            {
+                throw error(strFmt('Missing interface: %1.', interfaceName));
+            }
+
+            container referenceList = referenceEnumerator.currentValue();
+            container candidateList = _candidate.lookup(interfaceName);
+            if (referenceList != candidateList)
+            {
+                throw error(strFmt('Different implementation list: %1.', interfaceName));
+            }
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>requireEmptyStandardMap</Name>
+				<Source><![CDATA[
+    private static void requireEmptyStandardMap()
+    {
+        MapEnumerator mapEnumerator = SysExtAppClassReflectionData::getReflectionMapEnumerator();
+        if (mapEnumerator.moveNext())
+        {
+            throw error('Standard reflection map is populated. Restart the development AOS and run again.');
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>verifyAgainstStandard</Name>
+				<Source><![CDATA[
+    private static void verifyAgainstStandard(Map _maps)
+    {
+        // Construct the standard map only after the four timed builds.
+        SysExtensionReflectionDemoV4e::requireEmptyStandardMap();
+        System.Diagnostics.Stopwatch stopWatch = new System.Diagnostics.Stopwatch();
+        stopWatch.Start();
+        SysExtAppClassReflectionCacheBuilder::populateFromMetadata();
+        stopWatch.Stop();
+
+        Map standardMap = SysExtensionReflectionDemoV4e::packMap(SysExtAppClassReflectionData::getReflectionMapEnumerator());
+        if (standardMap.elements() == 0)
+        {
+            throw error('Empty standard reflection map.');
+        }
+
+        info(strFmt('V0 actual build and publication: %1 ms (after benchmarks).', stopWatch.ElapsedMilliseconds));
+
+        MapEnumerator mapEnumerator = _maps.getEnumerator();
+        while (mapEnumerator.moveNext())
+        {
+            Map candidateMap = mapEnumerator.currentValue();
+            Map packedMap = SysExtensionReflectionDemoV4e::packMap(candidateMap.getEnumerator());
+            SysExtensionReflectionDemoV4e::assertEqual(standardMap, packedMap);
+        }
+
+        info('PASS: all 4 V4e maps match the actual standard map, including packed list order.');
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

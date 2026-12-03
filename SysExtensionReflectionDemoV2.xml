@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>SysExtensionReflectionDemoV2</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+// Run on an isolated development AOS only.
+public final class SysExtensionReflectionDemoV2
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        if (Box::yesNo('Run only on an isolated development AOS after restarting it. Continue?', DialogButton::No) != DialogButton::Yes)
+        {
+            return;
+        }
+
+        Map maps = new Map(Types::Integer, Types::Class);
+
+        for (int iteration = 1; iteration <= 4; iteration++)
+        {
+            System.Diagnostics.Stopwatch stopWatch = new System.Diagnostics.Stopwatch();
+            stopWatch.Start();
+            Map dataMap = SysExtensionReflectionDemoV2::buildV2();
+            stopWatch.Stop();
+
+            int64 elapsedMs = stopWatch.ElapsedMilliseconds;
+            maps.insert(iteration, dataMap);
+
+            info(strFmt(
+                'V2 | %1 | %2 ms | %3 interfaces',
+                iteration == 1 ? 'First execution' : strFmt('Warm %1', iteration - 1),
+                elapsedMs,
+                dataMap.elements()));
+        }
+
+        SysExtensionReflectionDemoV2::verifyAgainstStandard(maps);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildV2</Name>
+				<Source><![CDATA[
+    private static Map buildV2()
+    {
+        Map dataMap = new Map(Types::String, Types::Class);
+        Dictionary dictionary = new Dictionary();
+        int classCount = dictionary.classCnt();
+
+        for (int counter = 1; counter <= classCount; counter++)
+        {
+            ClassId classId = dictionary.classCnt2Id(counter);
+            DictClass dictClass = new DictClass(classId);
+
+            if (dictClass != null && !dictClass.isInterface())
+            {
+                int implementingCount = dictClass.implementsCnt();
+
+                for (int implementingCounter = 1; implementingCounter <= implementingCount; implementingCounter++)
+                {
+                    ClassId interfaceId = dictClass.implements(implementingCounter);
+                    SysExtensionReflectionDemoV2::addToMap(
+                        dataMap,
+                        classId2Name(interfaceId),
+                        classId);
+                }
+            }
+        }
+
+        return dataMap;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addToMap</Name>
+				<Source><![CDATA[
+    private static void addToMap(Map _dataMap, ClassName _interfaceName, ClassId _classId)
+    {
+        if (_interfaceName == '' || _classId == 0)
+        {
+            return;
+        }
+
+        Set derivedSet;
+
+        if (_dataMap.exists(_interfaceName))
+        {
+            derivedSet = _dataMap.lookup(_interfaceName);
+        }
+
+        if (!derivedSet)
+        {
+            derivedSet = new Set(Types::Integer);
+        }
+
+        derivedSet.add(_classId);
+        _dataMap.insert(_interfaceName, derivedSet);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>packMap</Name>
+				<Source><![CDATA[
+    // The standard publication routine converts each Set into a packed List.
+    private static Map packMap(MapEnumerator _mapEnumerator)
+    {
+        Map packedMap = new Map(Types::String, Types::Container);
+
+        while (_mapEnumerator.moveNext())
+        {
+            ClassName interfaceName = _mapEnumerator.currentKey();
+            Set derivedSet = _mapEnumerator.currentValue();
+            List derivedList = new List(Types::Integer);
+            SetEnumerator setEnumerator = derivedSet.getEnumerator();
+
+            while (setEnumerator.moveNext())
+            {
+                derivedList.addEnd(setEnumerator.current());
+            }
+
+            packedMap.insert(interfaceName, derivedList.pack());
+        }
+
+        return packedMap;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertEqual</Name>
+				<Source><![CDATA[
+    // Exact packed lists cover both membership and enumeration order.
+    private static void assertEqual(Map _reference, Map _candidate)
+    {
+        if (_reference.elements() != _candidate.elements())
+        {
+            throw error('Different interface counts.');
+        }
+
+        MapEnumerator referenceEnumerator = _reference.getEnumerator();
+        while (referenceEnumerator.moveNext())
+        {
+            ClassName interfaceName = referenceEnumerator.currentKey();
+            if (!_candidate.exists(interfaceName))
+            {
+                throw error(strFmt('Missing interface: %1.', interfaceName));
+            }
+
+            container referenceList = referenceEnumerator.currentValue();
+            container candidateList = _candidate.lookup(interfaceName);
+            if (referenceList != candidateList)
+            {
+                throw error(strFmt('Different implementation list: %1.', interfaceName));
+            }
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>requireEmptyStandardMap</Name>
+				<Source><![CDATA[
+    private static void requireEmptyStandardMap()
+    {
+        MapEnumerator mapEnumerator = SysExtAppClassReflectionData::getReflectionMapEnumerator();
+        if (mapEnumerator.moveNext())
+        {
+            throw error('Standard reflection map is populated. Restart the development AOS and run again.');
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>verifyAgainstStandard</Name>
+				<Source><![CDATA[
+    private static void verifyAgainstStandard(Map _maps)
+    {
+        // Construct the standard map only after the four timed builds.
+        SysExtensionReflectionDemoV2::requireEmptyStandardMap();
+        System.Diagnostics.Stopwatch stopWatch = new System.Diagnostics.Stopwatch();
+        stopWatch.Start();
+        SysExtAppClassReflectionCacheBuilder::populateFromMetadata();
+        stopWatch.Stop();
+
+        Map standardMap = SysExtensionReflectionDemoV2::packMap(SysExtAppClassReflectionData::getReflectionMapEnumerator());
+        if (standardMap.elements() == 0)
+        {
+            throw error('Empty standard reflection map.');
+        }
+
+        info(strFmt('V0 actual build and publication: %1 ms (after benchmarks).', stopWatch.ElapsedMilliseconds));
+
+        MapEnumerator mapEnumerator = _maps.getEnumerator();
+        while (mapEnumerator.moveNext())
+        {
+            Map candidateMap = mapEnumerator.currentValue();
+            Map packedMap = SysExtensionReflectionDemoV2::packMap(candidateMap.getEnumerator());
+            SysExtensionReflectionDemoV2::assertEqual(standardMap, packedMap);
+        }
+
+        info('PASS: all 4 V2 maps match the actual standard map, including packed list order.');
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>
