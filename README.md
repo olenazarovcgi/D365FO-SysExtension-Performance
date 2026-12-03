@@ -4,6 +4,11 @@ Two proposed optimizations for `SysExtAppClassReflectionCacheBuilder::buildRefle
 
 ## Performance results
 
+The benchmarks were performed in a D365FO development environment running:
+
+Application version: 10.0.49 (10.0.2790.74)
+Platform version: Update 73 (7.0.8199.48)
+
 | Algorithm | First execution after AOS restart | Warm median |
 |---|---:|---:|
 | V1 – SysDictClass (standard algorithm) | 7,057 ms | 2,285 ms |
